@@ -280,6 +280,12 @@ impl<W: Write> ReplayStreamWriter<W> {
         Ok(())
     }
 
+    /// Make buffered frames available to a stream reader without ending the replay.
+    pub fn flush(&mut self) -> Result<()> {
+        self.output.flush()?;
+        Ok(())
+    }
+
     pub fn finish(self) -> Result<()> {
         self.finish_into().map(drop)
     }
@@ -323,6 +329,23 @@ mod tests {
             destroyed: Vec::new(),
             explosions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn flushing_exposes_frames_before_finish() -> Result<()> {
+        let mut writer = ReplayStreamWriter::new(Vec::new(), &header())?;
+        for tick in 0..=2 {
+            writer.append(&empty_frame(tick))?;
+            writer.flush()?;
+            let bytes = writer.output.get_ref().get_ref();
+            let mut ticks = Vec::new();
+            // A snapshot of the live stream ends before its end marker.
+            assert!(visit_stream_frames(&bytes[..], |frame| ticks.push(frame.tick)).is_err());
+            assert_eq!(ticks, (0..=tick).collect::<Vec<_>>());
+        }
+        let bytes = writer.finish_into()?;
+        assert_eq!(Replay::read_stream(&bytes[..])?.frames.len(), 3);
+        Ok(())
     }
 
     #[test]
