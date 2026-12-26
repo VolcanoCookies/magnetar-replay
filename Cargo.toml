@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "magnetar-replay"
-version = "1.4.1"
+version = "1.4.2"
 build = false
 include = [
     "src/**",
