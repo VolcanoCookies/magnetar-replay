@@ -23,10 +23,12 @@ const V11: &[u8] = include_bytes!("fixtures/v11.msgpack.zst");
 const V12: &[u8] = include_bytes!("fixtures/v12.msgpack.zst");
 // The v13 CLI recording both combat bots drawing lines to their configured thrusters.
 const V13: &[u8] = include_bytes!("fixtures/v13.msgpack.zst");
+// Two combat ships each emit all four drawing kinds in the v14 CLI.
+const V14: &[u8] = include_bytes!("fixtures/v14.msgpack.zst");
 
 #[test]
 fn combat_mounts_use_forward_and_left_across_stream_versions() -> Result<()> {
-    for source in [V10, V11, V12, V13] {
+    for source in [V10, V11, V12, V13, V14] {
         let replay = Replay::read_stream(source)?;
         let ship = &replay.frames[0].ships[0];
         assert_eq!(ship.size, Vec2 { x: 2.0, y: 1.0 });
@@ -43,6 +45,40 @@ fn combat_mounts_use_forward_and_left_across_stream_versions() -> Result<()> {
         assert_eq!(ship.turrets[1].mount, Vec2 { x: 0.75, y: 0.0 });
     }
     Ok(())
+}
+
+#[test]
+fn v14_preserves_mixed_drawing_order_and_lifetimes() -> Result<()> {
+    let replay = Replay::read_stream(V14)?;
+    assert_eq!(replay.frames.len(), 3);
+    assert!(replay.frames[0].debug_draws.is_empty());
+    let draws = &replay.frames[1].debug_draws;
+    assert_eq!(draws.len(), 8);
+    assert_eq!(draws, &replay.frames[2].debug_draws);
+    for (ship, group) in (1..=2).zip(draws.chunks_exact(4)) {
+        assert!(group.iter().all(|draw| draw.ship == ship));
+        let [circle, text, line, relative] = group else {
+            unreachable!()
+        };
+        assert_eq!(circle.kind, DebugDrawKind::Circle);
+        assert_eq!(
+            (circle.x, circle.y, circle.duration, circle.color),
+            (-1.5, 2.0, 0, 0xaabbcc)
+        );
+        assert_eq!(text.kind, DebugDrawKind::Text("\u{394}v".into()));
+        assert_eq!(text.duration, 1);
+        assert_eq!(line.kind, DebugDrawKind::Line(Vec2 { x: 3.25, y: -4.0 }));
+        assert_eq!(
+            (line.x, line.y, line.duration, line.color),
+            (1.0, 2.0, 2, 0x123456)
+        );
+        assert_eq!(relative.kind, DebugDrawKind::RelativeText(String::new()));
+        assert_eq!(
+            (relative.x, relative.y, relative.duration),
+            (3.0, 4.0, u32::MAX)
+        );
+    }
+    check_current_writer(replay, V14, 14)
 }
 
 #[test]
@@ -320,7 +356,7 @@ fn archived_streams_provide_match_snapshots() -> Result<()> {
 
 #[test]
 fn archived_recordings_require_an_intact_stream() {
-    for recording in [V7, V8, V9, V10, V11, V12, V13] {
+    for recording in [V7, V8, V9, V10, V11, V12, V13, V14] {
         assert!(replay::upgrade_stream(&recording[..recording.len() - 1]).is_err());
         assert!(replay::upgrade_stream([recording, recording].concat().as_slice()).is_err());
         assert!(Replay::read_stream(&recording[..recording.len() - 1]).is_err());

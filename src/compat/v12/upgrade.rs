@@ -18,23 +18,28 @@ impl From<v11::Frame> for Frame {
 
 impl From<&Frame> for v11::PackedFrame {
     fn from(frame: &Frame) -> Self {
-        Self::pack(
-            frame.tick,
-            &frame.ships,
-            &frame.projectiles,
-            &frame.radars,
-            &frame.diagnostics,
-            &frame.debug_draws,
-            &frame.destroyed,
-        )
+        pack_state(frame, &frame.debug_draws)
     }
+}
+
+// Allow a later codec to store drawings outside the delta-coded state.
+fn pack_state(frame: &Frame, draws: &[DebugDraw]) -> v11::PackedFrame {
+    v11::PackedFrame::pack(
+        frame.tick,
+        &frame.ships,
+        &frame.projectiles,
+        &frame.radars,
+        &frame.diagnostics,
+        draws,
+        &frame.destroyed,
+    )
 }
 
 impl History {
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn encode(&mut self, frame: &Frame) -> PackedFrame {
+    pub(crate) fn encode(&mut self, frame: &Frame, draws: &[DebugDraw]) -> PackedFrame {
         PackedFrame {
-            state: self.0.encode(frame),
+            state: self.0.encode(pack_state(frame, draws)),
             explosions: frame
                 .explosions
                 .iter()

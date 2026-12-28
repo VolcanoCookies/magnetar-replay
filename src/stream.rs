@@ -101,6 +101,16 @@ fn read_stream<S>(
                 |frame| history.decode(frame),
             )?
         }
+        v13::VERSION => {
+            let mut history = v13::History::default();
+            read_body::<v13::PackedHeader, v13::PackedFrame, _>(
+                &mut reader,
+                |header| Ok(header.into()),
+                start,
+                visit,
+                |frame| history.decode(frame),
+            )?
+        }
         v12::VERSION => {
             let mut history = v12::History::default();
             read_body::<v12::PackedHeader, v12::PackedFrame, _>(
@@ -275,7 +285,7 @@ impl<W: Write> ReplayStreamWriter<W> {
 
     pub fn append(&mut self, frame: &Frame) -> Result<()> {
         check_tick(self.last_tick, frame.tick)?;
-        rmp_serde::encode::write(&mut self.output, &self.history.encode(frame))?;
+        rmp_serde::encode::write(&mut self.output, &self.history.encode(frame)?)?;
         self.last_tick = Some(frame.tick);
         Ok(())
     }
@@ -366,13 +376,15 @@ mod tests {
         assert_eq!(
             message_pack,
             [
-                13, 0x92, 0x92, // Version, header pair and game pair
+                14, 0x92, 0x92, // Version, header pair and game pair
                 0x94, 12, 20, 0x90, 0xc0, // Header with no asteroids or play area
                 0xc4, 16, // Seed as a 16-byte binary value
                 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
                 0xff, 0xff, 0x80, // Empty bot names
+                0x92, // World and drawing block
                 0x92, 0x98, 0, 0x90, 0x90, 0x80, 0x90, 0x90, 0x90, 0x90, // Empty tick zero
                 0x90, // No explosions
+                0xc4, 0,    // Empty binary drawing block
                 0xc0, // End marker
             ],
         );
@@ -397,7 +409,7 @@ mod tests {
             for &tick in ticks {
                 rmp_serde::encode::write(
                     &mut raw,
-                    &current::History::default().encode(&empty_frame(tick)),
+                    &current::History::default().encode(&empty_frame(tick))?,
                 )?;
             }
             rmp_serde::encode::write(&mut raw, &Option::<Frame>::None)?;
